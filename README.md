@@ -105,16 +105,20 @@ streamlit run app.py
 The application will open in your browser.
 
 ---
+
+
 ## 📸 Application Screenshots
 
 ### 🏠 Home Dashboard
-![Home Dashboard](screenshots/home.png)
+![Home Dashboard](screenshots/Home.png)
 
 ### 👨‍🌾 Farmer Portal – Telugu
-![Farmer Portal](screenshots/farmer-portal.png)
+![Farmer Portal](screenshots/Farmer_portal.png)
 
 ### 📊 Market Intelligence – Hindi
-![Market Intelligence](screenshots/market-intelligence.png)
+![Market Intelligence](screenshots/Market_Intelligence.png)
+
+
 ## 🎯 Project Objective
 
 To make agricultural trade more accessible by providing farmers and buyers with a simple digital platform that supports produce listings, purchase requests and multilingual access.
