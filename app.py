@@ -115,9 +115,16 @@ def add_demo_data():
     conn = get_connection()
 
     demo_farmers = [
-        ("Ramesh", "0000000001", "Anantapur"),
-        ("Lakshmi", "0000000002", "Tadipatri"),
-        ("Krishnaiah", "0000000003", "Kalyandurg")
+        ("Suresh", "0000000011", "Guntakal"),
+        ("Venkat", "0000000012", "Uravakonda"),
+        ("Padma", "0000000013", "Rayadurg"),
+        ("Ravi", "0000000014", "Hindupur"),
+        ("Sarala", "0000000015", "Dharmavaram"),
+        ("Mohan", "0000000016", "Penukonda"),
+        ("Anitha", "0000000017", "Kadiri"),
+        ("Raghu", "0000000018", "Puttaparthi"),
+        ("Shankar", "0000000019", "Gooty"),
+        ("Geetha", "0000000020", "Singanamala")
     ]
 
     for farmer in demo_farmers:
@@ -127,9 +134,35 @@ def add_demo_data():
         """, farmer)
 
     demo_crops = [
-        ("0000000001", "Tomato", 500, "Kg", "Anantapur", 18),
-        ("0000000002", "Rice", 1000, "Kg", "Tadipatri", 32),
-        ("0000000003", "Groundnut", 750, "Kg", "Kalyandurg", 65)
+        ("0000000011", "Tomato", 600, "Kg", "Guntakal", 20),
+        ("0000000011", "Onion", 400, "Kg", "Guntakal", 25),
+
+        ("0000000012", "Groundnut", 800, "Kg", "Uravakonda", 65),
+        ("0000000012", "Bengal Gram", 300, "Kg", "Uravakonda", 72),
+
+        ("0000000013", "Rice", 1000, "Kg", "Rayadurg", 35),
+        ("0000000013", "Chilli", 250, "Kg", "Rayadurg", 90),
+
+        ("0000000014", "Maize", 700, "Kg", "Hindupur", 28),
+        ("0000000014", "Tomato", 500, "Kg", "Hindupur", 18),
+
+        ("0000000015", "Sunflower", 450, "Kg", "Dharmavaram", 55),
+        ("0000000015", "Groundnut", 600, "Kg", "Dharmavaram", 63),
+
+        ("0000000016", "Millets", 350, "Kg", "Penukonda", 45),
+        ("0000000016", "Rice", 900, "Kg", "Penukonda", 34),
+
+        ("0000000017", "Onion", 550, "Kg", "Kadiri", 24),
+        ("0000000017", "Chilli", 200, "Kg", "Kadiri", 95),
+
+        ("0000000018", "Maize", 650, "Kg", "Puttaparthi", 27),
+        ("0000000018", "Groundnut", 500, "Kg", "Puttaparthi", 62),
+
+        ("0000000019", "Tomato", 750, "Kg", "Gooty", 19),
+        ("0000000019", "Bengal Gram", 400, "Kg", "Gooty", 70),
+
+        ("0000000020", "Rice", 850, "Kg", "Singanamala", 33),
+        ("0000000020", "Sunflower", 300, "Kg", "Singanamala", 56)
     ]
 
     for phone, crop, quantity, unit, location, price in demo_crops:
@@ -149,13 +182,20 @@ def add_demo_data():
                     INSERT INTO crops
                     (farmer_id, crop_name, quantity, unit, location, expected_price)
                     VALUES (?, ?, ?, ?, ?, ?)
-                """, (farmer["id"], crop, quantity, unit, location, price))
+                """, (
+                    farmer["id"], crop, quantity,
+                    unit, location, price
+                ))
 
     conn.commit()
     conn.close()
 
 
 add_demo_data()
+
+    
+
+
 # ==========================================
 # 3A. MULTILINGUAL TRANSLATION SYSTEM
 # ==========================================
