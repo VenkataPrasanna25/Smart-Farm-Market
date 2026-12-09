@@ -111,7 +111,51 @@ def init_db():
 
 init_db()
 
+def add_demo_data():
+    conn = get_connection()
 
+    demo_farmers = [
+        ("Ramesh", "0000000001", "Anantapur"),
+        ("Lakshmi", "0000000002", "Tadipatri"),
+        ("Krishnaiah", "0000000003", "Kalyandurg")
+    ]
+
+    for farmer in demo_farmers:
+        conn.execute("""
+            INSERT OR IGNORE INTO farmers (name, phone, village)
+            VALUES (?, ?, ?)
+        """, farmer)
+
+    demo_crops = [
+        ("0000000001", "Tomato", 500, "Kg", "Anantapur", 18),
+        ("0000000002", "Rice", 1000, "Kg", "Tadipatri", 32),
+        ("0000000003", "Groundnut", 750, "Kg", "Kalyandurg", 65)
+    ]
+
+    for phone, crop, quantity, unit, location, price in demo_crops:
+        farmer = conn.execute(
+            "SELECT id FROM farmers WHERE phone = ?",
+            (phone,)
+        ).fetchone()
+
+        if farmer:
+            exists = conn.execute("""
+                SELECT id FROM crops
+                WHERE farmer_id = ? AND crop_name = ?
+            """, (farmer["id"], crop)).fetchone()
+
+            if not exists:
+                conn.execute("""
+                    INSERT INTO crops
+                    (farmer_id, crop_name, quantity, unit, location, expected_price)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                """, (farmer["id"], crop, quantity, unit, location, price))
+
+    conn.commit()
+    conn.close()
+
+
+add_demo_data()
 # ==========================================
 # 3A. MULTILINGUAL TRANSLATION SYSTEM
 # ==========================================
