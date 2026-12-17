@@ -3,7 +3,8 @@ import sqlite3
 import pandas as pd
 import math
 import re
-
+import hashlib
+import secrets
 try:
     from aksharamukha import transliterate as _akshara_transliterate
 except ImportError:
@@ -45,7 +46,79 @@ def get_connection():
     conn.execute("PRAGMA foreign_keys = ON")
     return conn
 
+# ==========================================
+# BUYER AUTHENTICATION
+# ==========================================
 
+def hash_password(password, salt=None):
+    if salt is None:
+        salt = secrets.token_hex(16)
+
+    password_hash = hashlib.pbkdf2_hmac(
+        "sha256",
+        password.encode(),
+        salt.encode(),
+        200000
+    ).hex()
+
+    return f"{salt}${password_hash}"
+
+
+def verify_password(password, stored_hash):
+    try:
+        salt, original_hash = stored_hash.split("$")
+
+        return secrets.compare_digest(
+            hash_password(password, salt).split("$")[1],
+            original_hash
+        )
+
+    except ValueError:
+        return False
+
+
+def register_buyer(name, phone, email, password):
+    conn = get_connection()
+
+    try:
+        conn.execute("""
+            INSERT INTO buyers
+            (name, phone, email, password_hash)
+            VALUES (?, ?, ?, ?)
+        """, (
+            name.strip(),
+            phone.strip(),
+            email.strip().lower(),
+            hash_password(password)
+        ))
+
+        conn.commit()
+        return True, "Registration successful!"
+
+    except sqlite3.IntegrityError:
+        return False, "Phone number or email is already registered."
+
+    finally:
+        conn.close()
+
+
+def authenticate_buyer(identifier, password):
+    conn = get_connection()
+
+    buyer = conn.execute("""
+        SELECT * FROM buyers
+        WHERE phone = ? OR email = ?
+    """, (
+        identifier.strip(),
+        identifier.strip().lower()
+    )).fetchone()
+
+    conn.close()
+
+    if buyer and verify_password(password, buyer["password_hash"]):
+        return dict(buyer)
+
+    return None
 
 def init_db():
     conn = get_connection()
@@ -58,7 +131,14 @@ def init_db():
             village TEXT NOT NULL,
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         );
-
+         CREATE TABLE IF NOT EXISTS buyers (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            phone TEXT UNIQUE NOT NULL,
+            email TEXT UNIQUE NOT NULL,
+            password_hash TEXT NOT NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
         CREATE TABLE IF NOT EXISTS crops (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             farmer_id INTEGER NOT NULL,
@@ -110,7 +190,23 @@ def init_db():
 
 
 init_db()
+conn = get_connection()
 
+columns = [
+    row["name"]
+    for row in conn.execute(
+        "PRAGMA table_info(purchase_requests)"
+    ).fetchall()
+]
+
+if "buyer_id" not in columns:
+    conn.execute("""
+        ALTER TABLE purchase_requests
+        ADD COLUMN buyer_id INTEGER REFERENCES buyers(id)
+    """)
+
+conn.commit()
+conn.close()
 def add_demo_data():
     conn = get_connection()
 
@@ -164,7 +260,11 @@ def add_demo_data():
         ("0000000020", "Rice", 850, "Kg", "Singanamala", 33),
         ("0000000020", "Sunflower", 300, "Kg", "Singanamala", 56)
     ]
+    if "buyer_logged_in" not in st.session_state:
+       st.session_state["buyer_logged_in"] = False
 
+    if "buyer_details" not in st.session_state:
+        st.session_state["buyer_details"] = None
     for phone, crop, quantity, unit, location, price in demo_crops:
         farmer = conn.execute(
             "SELECT id FROM farmers WHERE phone = ?",
@@ -2131,45 +2231,28 @@ ul[role="listbox"] li * {
 """, unsafe_allow_html=True)
 
 
-
 # ==========================================
 # 5. SIDEBAR NAVIGATION
 # ==========================================
 
 with st.sidebar:
 
-    st.markdown("### 🌐 " + t('language'))
+    st.markdown("# 🌾 Smart Farm")
+    st.markdown("### MARKET")
 
-    # Dashboard language selector
-    dashboard_language = st.selectbox(
+    st.markdown("---")
+
+    st.markdown(f"### {t('language')}")
+
+    selected_language = st.selectbox(
         "Language",
         LANGUAGES,
         index=LANGUAGES.index(
             st.session_state["selected_language"]
         ),
-        key="dashboard_language_selector",
+        key="language_selector",
         label_visibility="collapsed"
     )
-    selected_language = dashboard_language
-    # Translated application title
-    app_titles = {
-        "English": ("🌾 Smart Farm", "MARKET"),
-        "Telugu": ("🌾 స్మార్ట్ ఫార్మ్", "మార్కెట్"),
-        "Hindi": ("🌾 स्मार्ट फार्म", "बाज़ार")
-    }
-
-    title, subtitle = app_titles.get(
-        dashboard_language,
-        app_titles["English"]
-    )
-
-    st.markdown(f"# {title}")
-    st.markdown(f"### {subtitle}")
-
-    st.markdown("---")
-
-    
-
 
     if selected_language != st.session_state["selected_language"]:
         st.session_state["selected_language"] = selected_language
@@ -2910,7 +2993,155 @@ elif page == "👨‍🌾 Farmer Portal":
 # ==========================================
 
 elif page == "🛒 Buyer Portal":
+         # ==========================================
+    # BUYER LOGIN / REGISTRATION
+    # ==========================================
 
+    if not st.session_state["buyer_logged_in"]:
+
+        st.markdown(
+            "<h1 style='text-align:center;'>🛒 Buyer Portal</h1>",
+            unsafe_allow_html=True
+        )
+
+        st.markdown(
+            "<p style='text-align:center;'>"
+            "Login or create an account to explore agricultural listings."
+            "</p>",
+            unsafe_allow_html=True
+        )
+
+        login_tab, register_tab = st.tabs(
+            ["🔐 Login", "📝 Create Account"]
+        )
+
+        # LOGIN
+        with login_tab:
+
+            with st.form("buyer_login_form"):
+
+                identifier = st.text_input(
+                    "Phone Number or Email"
+                )
+
+                password = st.text_input(
+                    "Password",
+                    type="password"
+                )
+
+                login_button = st.form_submit_button(
+                    "Login",
+                    use_container_width=True
+                )
+
+                if login_button:
+
+                    if not identifier.strip() or not password:
+
+                        st.error("Please enter your login details.")
+
+                    else:
+
+                        buyer = authenticate_buyer(
+                            identifier,
+                            password
+                        )
+
+                        if buyer:
+
+                            st.session_state["buyer_logged_in"] = True
+                            st.session_state["buyer_details"] = buyer
+
+                            st.success("Login successful!")
+                            st.rerun()
+
+                        else:
+
+                            st.error(
+                                "Invalid phone number/email or password."
+                            )
+
+        # REGISTRATION
+        with register_tab:
+
+            with st.form("buyer_registration_form"):
+
+                new_name = st.text_input("Full Name")
+                new_phone = st.text_input("Phone Number")
+                new_email = st.text_input("Email Address")
+
+                new_password = st.text_input(
+                    "Create Password",
+                    type="password"
+                )
+
+                confirm_password = st.text_input(
+                    "Confirm Password",
+                    type="password"
+                )
+
+                register_button = st.form_submit_button(
+                    "Create Account",
+                    use_container_width=True
+                )
+
+                if register_button:
+
+                    if not all([
+                        new_name.strip(),
+                        new_phone.strip(),
+                        new_email.strip(),
+                        new_password,
+                        confirm_password
+                    ]):
+
+                        st.error("Please fill in all fields.")
+
+                    elif (
+                        not new_phone.strip().isdigit()
+                        or not 7 <= len(new_phone.strip()) <= 15
+                    ):
+
+                        st.error("Enter a valid phone number.")
+
+                    elif not re.fullmatch(
+                        r"[^@\s]+@[^@\s]+\.[^@\s]+",
+                        new_email.strip()
+                    ):
+
+                        st.error("Enter a valid email address.")
+
+                    elif len(new_password) < 8:
+
+                        st.error(
+                            "Password must contain at least 8 characters."
+                        )
+
+                    elif new_password != confirm_password:
+
+                        st.error("Passwords do not match.")
+
+                    else:
+
+                        success, message = register_buyer(
+                            new_name,
+                            new_phone,
+                            new_email,
+                            new_password
+                        )
+
+                        if success:
+
+                            st.success(
+                                "Account created successfully! "
+                                "Please login."
+                            )
+
+                        else:
+
+                            st.error(message)
+
+        st.stop()
     st.markdown(
         f'<div class="main-title">{pt("buyer_title")} 🛒</div>',
         unsafe_allow_html=True
@@ -2922,7 +3153,36 @@ elif page == "🛒 Buyer Portal":
     )
 
     st.write("")
+    buyer = st.session_state["buyer_details"]
 
+    col1, col2 = st.columns([4, 1])
+
+    with col1:
+       st.success(f"👋 Welcome back, {buyer['name']}!")
+
+    with col2:
+        if st.button("Logout", use_container_width=True):
+           st.session_state["buyer_logged_in"] = False
+           st.session_state["buyer_details"] = None
+           st.rerun()
+    buyer = st.session_state["buyer_details"]
+
+    col1, col2 = st.columns([4, 1])
+
+    with col1:
+        st.success(f"Welcome, {buyer['name']}!")
+
+    with col2:
+        if st.button(
+             "Logout",
+             use_container_width=True,
+              key="buyer_logout_button"
+                  ):
+
+            st.session_state["buyer_logged_in"] = False
+            st.session_state["buyer_details"] = None
+
+            st.rerun()
     conn = get_connection()
 
     available_crops = pd.read_sql_query(
@@ -3098,13 +3358,10 @@ elif page == "🛒 Buyer Portal":
                     list(crop_choices.keys())
                 )
 
-                buyer_col1, buyer_col2 = st.columns(2)
-
-                with buyer_col1:
-                    buyer_name = st.text_input(pt("your_name"))
-
-                with buyer_col2:
-                    buyer_phone = st.text_input(pt("contact"))
+                st.info(
+                  f"Buyer: {buyer['name']} | "
+                  f"Phone: {buyer['phone']}"
+)
 
                 requested_quantity = st.number_input(
                     pt("requested_quantity"),
@@ -3125,9 +3382,10 @@ elif page == "🛒 Buyer Portal":
                         filtered_crops["id"] == chosen_crop_id
                     ].iloc[0]
 
-                    clean_phone = buyer_phone.strip()
+                    buyer_name = str(buyer['name']).strip()
+                    clean_phone = str(buyer['phone']).strip()
 
-                    if not buyer_name.strip() or not clean_phone:
+                    if not buyer_name or not clean_phone:
 
                         st.error(pt("enter_details"))
 
@@ -4631,7 +4889,7 @@ elif page == "⚙️ Admin Dashboard":
         )
 
         status_summary.columns = ["Status", "Count"]
-        st.write("Status Summary:", status_summary)
+
         fig = px.pie(
             status_summary,
             names="Status",
