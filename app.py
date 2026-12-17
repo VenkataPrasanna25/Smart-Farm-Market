@@ -2131,28 +2131,45 @@ ul[role="listbox"] li * {
 """, unsafe_allow_html=True)
 
 
+
 # ==========================================
 # 5. SIDEBAR NAVIGATION
 # ==========================================
 
 with st.sidebar:
 
-    st.markdown("# 🌾 Smart Farm")
-    st.markdown("### MARKET")
+    st.markdown("### 🌐 " + t('language'))
 
-    st.markdown("---")
-
-    st.markdown(f"### {t('language')}")
-
-    selected_language = st.selectbox(
+    # Dashboard language selector
+    dashboard_language = st.selectbox(
         "Language",
         LANGUAGES,
         index=LANGUAGES.index(
             st.session_state["selected_language"]
         ),
-        key="language_selector",
+        key="dashboard_language_selector",
         label_visibility="collapsed"
     )
+    selected_language = dashboard_language
+    # Translated application title
+    app_titles = {
+        "English": ("🌾 Smart Farm", "MARKET"),
+        "Telugu": ("🌾 స్మార్ట్ ఫార్మ్", "మార్కెట్"),
+        "Hindi": ("🌾 स्मार्ट फार्म", "बाज़ार")
+    }
+
+    title, subtitle = app_titles.get(
+        dashboard_language,
+        app_titles["English"]
+    )
+
+    st.markdown(f"# {title}")
+    st.markdown(f"### {subtitle}")
+
+    st.markdown("---")
+
+    
+
 
     if selected_language != st.session_state["selected_language"]:
         st.session_state["selected_language"] = selected_language
