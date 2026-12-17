@@ -4614,7 +4614,7 @@ elif page == "⚙️ Admin Dashboard":
         )
 
         status_summary.columns = ["Status", "Count"]
-
+        st.write("Status Summary:", status_summary)
         fig = px.pie(
             status_summary,
             names="Status",
