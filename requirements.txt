@@ -3,5 +3,4 @@ pandas
 plotly
 numpy
 aksharamukha
- hashlib
- secrets
+secrets
