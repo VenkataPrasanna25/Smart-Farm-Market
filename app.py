@@ -5,6 +5,54 @@ import math
 import re
 import hashlib
 import secrets
+LANGUAGE_CODES = {
+    "English": "en",
+    "తెలుగు": "te",
+    "हिन्दी": "hi",
+    
+}
+TRANSPORT_TRANSLATIONS = {
+    "Telugu": {
+       "Crop Details": "పంట వివరాలు",
+       "Transport Cost Calculator": "రవాణా ఖర్చుల కాలిక్యులేటర్",
+        "Estimate transportation expenses and calculate the amount remaining after transport costs.": "రవాణా ఖర్చులను అంచనా వేసి, ఖర్చుల తర్వాత మిగిలే మొత్తాన్ని లెక్కించండి.",
+        "Enter your own distance and transport rate. The default rate is only an example, not a market quotation.": "మీ దూరం మరియు రవాణా రేటును నమోదు చేయండి. డిఫాల్ట్ రేటు కేవలం ఒక ఉదాహరణ మాత్రమే."
+    },
+    "Hindi": {
+       "Crop Details": "फसल का विवरण",
+        "Transport Cost Calculator": "परिवहन लागत कैलकुलेटर",
+        "Estimate transportation expenses and calculate the amount remaining after transport costs.": "परिवहन खर्च का अनुमान लगाएं और खर्च घटाने के बाद बची राशि की गणना करें।",
+       "Enter your own distance and transport rate. The default rate is only an example, not a market quotation.": "अपनी दूरी और परिवहन दर दर्ज करें। डिफ़ॉल्ट दर केवल एक उदाहरण है।"
+    }
+}
+@st.cache_data(show_spinner=False)
+def auto_translate(text, language):
+    return str(text)
+    if language == "English":
+        return text
+
+    if language not in LANGUAGE_CODES:
+        return text
+
+    try:
+        result = GoogleTranslator(
+            source="auto",
+            target=LANGUAGE_CODES[language]
+        ).translate(text)
+
+        return result if result else text
+
+    except Exception as e:
+        print("Translation error:", e)
+def tr(text):
+    language = st.session_state.get("selected_language", "English")
+
+    if language == "English":
+        return str(text)
+
+    translated = TRANSPORT_TRANSLATIONS.get(language, {}).get(str(text))
+
+    return translated if translated is not None else str(text)
 try:
     from aksharamukha import transliterate as _akshara_transliterate
 except ImportError:
@@ -27,10 +75,42 @@ st.set_page_config(
 
 if "navigation" not in st.session_state:
     st.session_state["navigation"] = "🏠 Home"
+    # ==========================================
+# FARMER LOGIN SESSION
+# ==========================================
 
+if "farmer_logged_in" not in st.session_state:
+    st.session_state["farmer_logged_in"] = False
+
+if "farmer_details" not in st.session_state:
+    st.session_state["farmer_details"] = None
 
 def navigate_to(target):
     st.session_state["navigation"] = target
+
+    language = st.session_state.get(
+        "selected_language", "English"
+    )
+
+    page_translation_keys = {
+        "🏠 Home": "home",
+        "👨‍🌾 Farmer Portal": "farmer",
+        "🛒 Buyer Portal": "buyer",
+        "📊 Market Intelligence": "market",
+        "🚚 Transport Calculator": "transport",
+        "🔔 Price Alerts": "alerts",
+        "⚙️ Admin Dashboard": "admin",
+        "🛍️ Bags & Packaging": "packaging"
+    }
+
+    nav_key = f"translated_navigation_{language}"
+
+    if target in page_translation_keys:
+        translated_label = TRANSLATIONS[language][
+            page_translation_keys[target]
+        ]
+
+        st.session_state[nav_key] = translated_label
 
 
 # ==========================================
@@ -119,7 +199,63 @@ def authenticate_buyer(identifier, password):
         return dict(buyer)
 
     return None
+    # ==========================================
+# FARMER AUTHENTICATION
+# ==========================================
 
+def register_farmer(name, phone, village, password):
+
+    conn = get_connection()
+
+    try:
+        conn.execute("""
+            INSERT INTO farmers
+            (name, phone, village, password_hash, account_status)
+            VALUES (?, ?, ?, ?, 'Pending')
+        """, (
+            name.strip(),
+            phone.strip(),
+            village.strip(),
+            hash_password(password)
+        ))
+
+        conn.commit()
+
+        return True, "Registration submitted successfully!"
+
+    except sqlite3.IntegrityError:
+
+        return False, "This phone number is already registered."
+
+    finally:
+        conn.close()
+
+
+def authenticate_farmer(phone, password):
+
+    conn = get_connection()
+
+    farmer = conn.execute("""
+        SELECT *
+        FROM farmers
+        WHERE phone = ?
+    """, (phone.strip(),)).fetchone()
+
+    conn.close()
+
+    if not farmer:
+        return None, "Farmer account not found."
+
+    if not farmer["password_hash"]:
+        return None, "Please contact the administrator to activate your account."
+
+    if not verify_password(password, farmer["password_hash"]):
+        return None, "Incorrect phone number or password."
+
+    if farmer["account_status"] != "Approved":
+        return None, f"Your account is {farmer['account_status']}."
+
+    return dict(farmer), "Login successful!"
 def init_db():
     conn = get_connection()
 
@@ -184,7 +320,27 @@ def init_db():
                 REFERENCES purchase_requests(id)
         );
     """)
+        # FARMER ACCOUNT MIGRATION
 
+    farmer_columns = [
+        row["name"]
+        for row in conn.execute(
+            "PRAGMA table_info(farmers)"
+        ).fetchall()
+    ]
+
+    if "password_hash" not in farmer_columns:
+        conn.execute("""
+            ALTER TABLE farmers
+            ADD COLUMN password_hash TEXT
+        """)
+
+    if "account_status" not in farmer_columns:
+        conn.execute("""
+            ALTER TABLE farmers
+            ADD COLUMN account_status TEXT
+            NOT NULL DEFAULT 'Approved'
+        """)
     conn.commit()
     conn.close()
 
@@ -330,7 +486,7 @@ TRANSLATIONS = {
         "farmer": "👨‍🌾 రైతు పోర్టల్",
         "buyer": "🛒 కొనుగోలుదారు పోర్టల్",
         "market": "📊 మార్కెట్ సమాచారం",
-        "transport": "🚚 రవాణా ఖర్చు",
+        "transport": "🚚 రవాణా ఖర్చుల కాలిక్యులేటర్",
         "alerts": "🔔 ధర హెచ్చరికలు",
         "admin": "⚙️ నిర్వాహక డాష్‌బోర్డ్",
         "packaging": "🛍️ సంచులు మరియు ప్యాకేజింగ్",
@@ -401,6 +557,9 @@ FARMER_TRANSLATIONS = {
         "other_crop": "Enter Crop Name",
         "quantity": "Quantity",
         "unit": "Quantity Unit",
+        "listing_id": "Listing ID",
+        "farmer": "Farmer",
+        "crop": "Crop",
         "expected_price": "Expected Price (₹ per unit)",
         "location": "Market / Selling Location",
         "add_listing": "Add Crop Listing 🌾",
@@ -412,6 +571,8 @@ FARMER_TRANSLATIONS = {
         "total_listings": "Total Crop Listings",
         "notifications": "🔔 Purchase Request Notifications",
         "notification_help": "Enter your registered phone number to view purchase request updates.",
+        "notification_description": "View purchase request updates for your account.",
+        "purchase_updates": "Your Purchase Request Updates",
         "check_updates": "🔔 Check My Updates",
         "enter_phone": "Please enter your registered phone number.",
         "farmer_not_found": "Farmer not found.",
@@ -427,7 +588,12 @@ FARMER_TRANSLATIONS = {
         "new": "🆕 New notification",
         "read": "✓ Already read",
         "mark_read": "✓ Mark All as Read",
-        "marked_read": "All notifications marked as read!"
+        "marked_read": "All notifications marked as read!",
+        "my_account": "👤 My Account",
+        "my_crops": "🌱 My Crops",
+        "my_farmer_account": "My Farmer Account",
+        "account_status": "Account Status",
+        "welcome": "Welcome"
     },
 
     "తెలుగు": {
@@ -465,6 +631,11 @@ FARMER_TRANSLATIONS = {
         "total_listings": "మొత్తం పంట జాబితాలు",
         "notifications": "🔔 కొనుగోలు అభ్యర్థనల సమాచారం",
         "notification_help": "అభ్యర్థనల వివరాల కోసం మీ నమోదిత ఫోన్ నంబర్ నమోదు చేయండి.",
+        "notification_description": "మీ ఖాతా కోసం కొనుగోలు అభ్యర్థనల నవీకరణలను చూడండి.",
+        "purchase_updates": "మీ కొనుగోలు అభ్యర్థనల నవీకరణలు",
+        "listing_id": "జాబితా ID",
+        "farmer": "రైతు",
+        "crop": "పంట",
         "check_updates": "🔔 తాజా వివరాలు చూడండి",
         "enter_phone": "దయచేసి మీ నమోదిత ఫోన్ నంబర్ నమోదు చేయండి.",
         "farmer_not_found": "రైతు కనుగొనబడలేదు.",
@@ -480,7 +651,12 @@ FARMER_TRANSLATIONS = {
         "new": "🆕 కొత్త నోటిఫికేషన్",
         "read": "✓ ఇప్పటికే చదివారు",
         "mark_read": "✓ అన్నింటినీ చదివినట్లుగా గుర్తించండి",
-        "marked_read": "అన్ని నోటిఫికేషన్లు చదివినట్లుగా గుర్తించబడ్డాయి!"
+        "marked_read": "అన్ని నోటిఫికేషన్లు చదివినట్లుగా గుర్తించబడ్డాయి!",
+        "my_account": "👤 నా ఖాతా",
+        "my_crops": "🌱 నా పంటలు",
+        "my_farmer_account": "నా రైతు ఖాతా",
+        "account_status": "ఖాతా స్థితి",
+        "welcome": "స్వాగతం"
     },
 
     "हिन्दी": {
@@ -518,6 +694,11 @@ FARMER_TRANSLATIONS = {
         "total_listings": "कुल फसल सूचियाँ",
         "notifications": "🔔 खरीद अनुरोध सूचनाएँ",
         "notification_help": "अपडेट देखने के लिए अपना पंजीकृत फोन नंबर दर्ज करें।",
+        "notification_description": "अपने खाते के लिए खरीद अनुरोध अपडेट देखें।",
+        "purchase_updates": "आपके खरीद अनुरोध अपडेट",
+        "listing_id": "लिस्टिंग आईडी",
+        "farmer": "किसान",
+        "crop": "फसल",
         "check_updates": "🔔 मेरे अपडेट देखें",
         "enter_phone": "कृपया अपना पंजीकृत फोन नंबर दर्ज करें।",
         "farmer_not_found": "किसान नहीं मिला।",
@@ -533,11 +714,54 @@ FARMER_TRANSLATIONS = {
         "new": "🆕 नई सूचना",
         "read": "✓ पहले ही पढ़ा जा चुका है",
         "mark_read": "✓ सभी को पढ़ा हुआ चिह्नित करें",
-        "marked_read": "सभी सूचनाएँ पढ़ी हुई चिह्नित कर दी गई हैं!"
+        "marked_read": "सभी सूचनाएँ पढ़ी हुई चिह्नित कर दी गई हैं!",
+        "my_account": "👤 मेरा खाता",
+        "my_crops": "🌱 मेरी फसलें",
+        "my_farmer_account": "मेरा किसान खाता",
+        "account_status": "खाते की स्थिति",
+        "welcome": "स्वागत है"
     },
-
+    
     
     }
+BUYER_TRANSLATIONS = {
+    "English": {
+        "buyer_description": "Login or create an account to explore agricultural listings.",
+        "login": "Login",
+        "create_account": "Create Account",
+        "phone_email": "Phone Number or Email",
+        "password": "Password",
+        "welcome": "Welcome",
+    },
+    "తెలుగు": {
+        "buyer_description": "వ్యవసాయ ఉత్పత్తులను చూడటానికి లాగిన్ అవ్వండి లేదా ఖాతా సృష్టించండి.",
+        "login": "లాగిన్",
+        "create_account": "ఖాతా సృష్టించండి",
+        "phone_email": "ఫోన్ నంబర్ లేదా ఇమెయిల్",
+        "password": "పాస్‌వర్డ్",
+        "welcome": "స్వాగతం",
+    },
+    "हिन्दी": {
+        "buyer_description": "कृषि उत्पादों को देखने के लिए लॉगिन करें या खाता बनाएं।",
+        "login": "लॉगिन",
+        "create_account": "खाता बनाएं",
+        "phone_email": "फोन नंबर या ईमेल",
+        "password": "पासवर्ड",
+        "welcome": "स्वागत है",
+    }
+}
+def bt(key):
+    language = st.session_state.get("selected_language", "English")
+
+    translated = BUYER_TRANSLATIONS.get(
+        language,
+        BUYER_TRANSLATIONS["English"]
+    ).get(
+        key,
+        BUYER_TRANSLATIONS["English"].get(key, key)
+    )
+
+    return auto_translate(translated, language) or str(translated)
 
 
 
@@ -1031,6 +1255,7 @@ def display_location(location):
     "Singanamala": "సింగనమల",
     "Tadipatri": "తాడిపత్రి",
     "Kalyandurg": "కళ్యాణదుర్గం",
+    "Renigunta": "రేణిగుంట"
       },
         
             "हिन्दी": {
@@ -1053,7 +1278,8 @@ def display_location(location):
     "Gooty": "गूटी",
     "Singanamala": "सिंगनमाला",
     "Tadipatri": "ताड़ीपत्री",
-     "Kalyandurg": "कल्याणदुर्ग",
+    "Kalyandurg": "कल्याणदुर्ग",
+    "Renigunta": "रेणिगुंटा"
       },
     }    
     
@@ -2237,7 +2463,7 @@ ul[role="listbox"] li * {
 
 with st.sidebar:
 
-    st.markdown("# 🌾 Smart Farm")
+    st.markdown("# 🌾 " + tr("Smart Farm"))
     st.markdown("### MARKET")
 
     st.markdown("---")
@@ -2253,11 +2479,16 @@ with st.sidebar:
         key="language_selector",
         label_visibility="collapsed"
     )
+    st.write("Selected language:", selected_language)
 
+   
+    
     if selected_language != st.session_state["selected_language"]:
         st.session_state["selected_language"] = selected_language
         st.rerun()
-
+        st.write("Translation test:", tr("Welcome to Smart Farm Market"))
+        st.write("Selected language:", st.session_state["selected_language"])
+        st.write("Language codes:", LANGUAGE_CODES)
     st.markdown("---")
 
     st.markdown(f"**{t('navigation')}**")
@@ -2275,7 +2506,7 @@ with st.sidebar:
 
     original_pages = list(page_options.values())
     translated_pages = list(page_options.keys())
-
+   
     current_page = st.session_state["navigation"]
 
     if current_page not in original_pages:
@@ -2486,295 +2717,344 @@ elif page == "👨‍🌾 Farmer Portal":
         f'<div class="subtitle">{ft("subtitle")}</div>',
         unsafe_allow_html=True
     )
+        # --------------------------------------
+    # FARMER LOGIN AND REGISTRATION
+    # --------------------------------------
+
+    if not st.session_state["farmer_logged_in"]:
+
+        login_tab, register_tab = st.tabs([
+            "🔐 Farmer Login",
+            "📝 Create Farmer Account"
+        ])
+
+        with login_tab:
+
+            st.subheader(bt("welcome"))
+
+            with st.form("farmer_login_form"):
+
+                login_phone = st.text_input(bt("phone_email"))
+                login_password = st.text_input(
+                    "Password",
+                    type="password"
+                )
+
+                login_submit = st.form_submit_button(
+                    "Login",
+                    use_container_width=True
+                )
+
+                if login_submit:
+
+                    if not login_phone.strip() or not login_password:
+
+                        st.error("Please enter your phone number and password.")
+
+                    else:
+
+                        farmer, message = authenticate_farmer(
+                            login_phone,
+                            login_password
+                        )
+
+                        if farmer:
+
+                            st.session_state["farmer_logged_in"] = True
+                            st.session_state["farmer_details"] = farmer
+
+                            st.success("Login successful!")
+                            st.rerun()
+
+                        else:
+
+                            st.error(message)
+
+        with register_tab:
+
+            st.subheader("Create Your Farmer Account")
+
+            with st.form("farmer_register_form", clear_on_submit=True):
+                new_name = st.text_input(tr("Full Name"))
+                new_phone = st.text_input(tr("Phone Number"))
+                new_email = st.text_input(tr("Email Address"))
+                new_village = st.text_input(tr("Village"))
+
+                new_password = st.text_input(
+                    "Create Password",
+                    type="password"
+                )
+
+                confirm_password = st.text_input(
+                    "Confirm Password",
+                    type="password"
+                )
+
+                register_submit = st.form_submit_button(
+                    "Register",
+                    use_container_width=True
+                )
+
+                if register_submit:
+
+                    if not all([
+                        new_name.strip(),
+                        new_phone.strip(),
+                        new_village.strip(),
+                        new_password,
+                        confirm_password
+                    ]):
+
+                        st.error("Please fill in all fields.")
+
+                    elif not new_phone.strip().isdigit() or not 7 <= len(new_phone.strip()) <= 15:
+
+                        st.error("Please enter a valid phone number.")
+
+                    elif len(new_password) < 8:
+
+                        st.error("Password must contain at least 8 characters.")
+
+                    elif new_password != confirm_password:
+
+                        st.error("Passwords do not match.")
+
+                    else:
+
+                        success, message = register_farmer(
+                            new_name,
+                            new_phone,
+                            new_village,
+                            new_password
+                        )
+
+                        if success:
+
+                            st.success(
+                                "Registration submitted! Your account is awaiting admin approval."
+                            )
+
+                        else:
+
+                            st.error(message)
+
+        st.stop()
+
+    # --------------------------------------
+    # LOGGED-IN FARMER DETAILS
+    # --------------------------------------
+
+    logged_farmer = st.session_state["farmer_details"]
+
+    st.success(
+        f"{ft('welcome')}, {logged_farmer['name']}! 🌾"
+    )
 
     st.write("")
 
     tab1, tab2 = st.tabs([
-        ft("registration"),
-        ft("crop_tab")
+        ft("my_account"),
+        ft("my_crops")
     ])
 
     # --------------------------------------
-    # FARMER REGISTRATION
+    # FARMER ACCOUNT
     # --------------------------------------
 
     with tab1:
 
-        st.subheader(ft("register_title"))
+        st.subheader(ft("my_farmer_account"))
 
-        with st.form("farmer_registration", clear_on_submit=True):
+        col1, col2 = st.columns(2)
 
-            name = st.text_input(ft("name"))
-            phone = st.text_input(ft("phone"))
-            village = st.text_input(ft("village"))
-
-            submitted = st.form_submit_button(
-                ft("register"),
-                use_container_width=True
+        with col1:
+            st.write(f"**{ft('name')}:** {logged_farmer['name']}")
+            st.write(f"**{ft('phone')}:** {logged_farmer['phone']}")
+        with col2:
+            st.write(f"**{ft('village')}:** {logged_farmer['village']}")
+            st.write(
+                f"**{ft('account_status')}:**",
+                logged_farmer["account_status"]
             )
-
-            if submitted:
-
-                clean_phone = phone.strip()
-
-                if not name.strip() or not clean_phone or not village.strip():
-
-                    st.error(ft("fill_fields"))
-
-                elif not clean_phone.isdigit() or not 7 <= len(clean_phone) <= 15:
-
-                    st.error(ft("invalid_phone"))
-
-                else:
-
-                    conn = get_connection()
-
-                    try:
-
-                        conn.execute(
-                            """
-                            INSERT INTO farmers (name, phone, village)
-                            VALUES (?, ?, ?)
-                            """,
-                            (name.strip(), clean_phone, village.strip())
-                        )
-
-                        conn.commit()
-                        st.success(
-                            f'{ft("registered")} {name.strip()}'
-                        )
-
-                    except sqlite3.IntegrityError:
-
-                        st.error(ft("duplicate_phone"))
-
-                    finally:
-                        conn.close()
 
         st.divider()
-        st.subheader(ft("registered_farmers"))
 
-        conn = get_connection()
+        if st.button(
+            f"🚪 {ft('logout')}",
+            use_container_width=True,
+            key="farmer_logout"
+        ):
 
-        farmers = pd.read_sql_query(
-            """
-            SELECT id, name, phone, village, created_at
-            FROM farmers
-            ORDER BY id DESC
-            """,
-            conn
-        )
+            st.session_state["farmer_logged_in"] = False
+            st.session_state["farmer_details"] = None
 
-        conn.close()
-        if not farmers.empty:
-
-            # Work on display data without changing database records
-            farmers_display = farmers.copy()
-
-            farmers_display["name"] = farmers_display["name"].apply(
-                display_farmer_name
-            )
-
-            farmers_display["village"] = farmers_display["village"].apply(
-                display_location
-            )
-
-            farmers_display = _translate_dataframe(farmers_display)
-
-            st.dataframe(
-                farmers_display,
-                use_container_width=True,
-                hide_index=True
-            )
-
-            st.metric(ft("total_farmers"), len(farmers))
-
-        else:
-
-            st.info(ft("no_farmers"))
+            st.rerun()
 
 # --------------------------------------
-# CROP LISTING
+    # --------------------------------------
+    # CROP LISTING
     # --------------------------------------
 
     with tab2:
 
         st.subheader(ft("add_produce"))
+        farmer_id = logged_farmer["id"]
 
-        conn = get_connection()
+        with st.form("crop_listing", clear_on_submit=True):
 
-        farmer_rows = conn.execute(
-            """
-            SELECT id, name, village
-            FROM farmers
-            ORDER BY name
-            """
-        ).fetchall()
+            crop_options = [
+                "Rice",
+                "Wheat",
+                "Maize",
+                "Groundnut",
+                "Cotton",
+                "Tomato",
+                "Chilli",
+                "Onion",
+                "Other"
+            ]
 
-        conn.close()
-
-        if not farmer_rows:
-
-            st.warning(ft("register_first"))
-
-        else:
-
-            farmer_choices = {
-                f"{f['name']} - {f['village']} (ID: {f['id']})": f["id"]
-                for f in farmer_rows
-            }
-
-            with st.form("crop_listing", clear_on_submit=True):
-
-                selected_farmer = st.selectbox(
-                    ft("select_farmer"),
-                    list(farmer_choices.keys())
-                )
-
-                crop_options = [
-                    "Rice",
-                    "Wheat",
-                    "Maize",
-                    "Groundnut",
-                    "Cotton",
-                    "Tomato",
-                    "Chilli",
-                    "Onion",
-                    "Other"
-                ]
-
-                crop_selection = st.selectbox(
-                    ft("crop_name"),
-                    crop_options
-                )
-
-                if crop_selection == "Other":
-
-                    crop_name = st.text_input(ft("other_crop"))
-
-                else:
-
-                    crop_name = crop_selection
-
-                col1, col2 = st.columns(2)
-
-                with col1:
-
-                    quantity = st.number_input(
-                        ft("quantity"),
-                        min_value=0.0,
-                        step=1.0
-                    )
-
-                    unit = st.selectbox(
-                        ft("unit"),
-                        ["Kg", "Quintal", "Tonne"]
-                    )
-
-                with col2:
-
-                    expected_price = st.number_input(
-                        ft("expected_price"),
-                        min_value=0.0,
-                        step=100.0
-                    )
-
-                    location = st.text_input(ft("location"))
-
-                add_crop = st.form_submit_button(
-                    ft("add_listing"),
-                    use_container_width=True
-                )
-
-                if add_crop:
-
-                    if not crop_name.strip() or not location.strip():
-
-                        st.error(ft("complete_crop"))
-
-                    elif quantity <= 0 or expected_price <= 0:
-
-                        st.error(ft("positive_values"))
-
-                    else:
-
-                        conn = get_connection()
-
-                        conn.execute(
-                            """
-                            INSERT INTO crops
-                            (
-                                farmer_id,
-                                crop_name,
-                                quantity,
-                                unit,
-                                location,
-                                expected_price
-                            )
-                            VALUES (?, ?, ?, ?, ?, ?)
-                            """,
-                            (
-                                farmer_choices[selected_farmer],
-                                crop_name.strip(),
-                                quantity,
-                                unit,
-                                location.strip(),
-                                expected_price
-                            )
-                        )
-
-                        conn.commit()
-                        conn.close()
-
-                        st.success(ft("crop_added"))
-
-            # ----------------------------------
-            # EXISTING CROP LISTINGS
-            # ----------------------------------
-
-            st.divider()
-
-            st.subheader(ft("available_listings"))
-
-            conn = get_connection()
-
-            crop_data = pd.read_sql_query(
-                """
-                SELECT
-                    crops.id AS 'Listing ID',
-                    farmers.name AS 'Farmer',
-                    crops.crop_name AS 'Crop',
-                    crops.quantity AS 'Quantity',
-                    crops.unit AS 'Unit',
-                    crops.location AS 'Location',
-                    crops.expected_price AS 'Expected Price (₹)',
-                    crops.status AS 'Status'
-                FROM crops
-                JOIN farmers
-                    ON crops.farmer_id = farmers.id
-                ORDER BY crops.id DESC
-                """,
-                conn
+            crop_selection = st.selectbox(
+                ft("crop_name"),
+                crop_options
             )
 
-            conn.close()
+            if crop_selection == "Other":
 
-            if not crop_data.empty:
-
-                st.dataframe(
-                    crop_data,
-                    use_container_width=True,
-                    hide_index=True
-                )
-
-                st.metric(
-                    ft("total_listings"),
-                    len(crop_data)
-                )
+                crop_name = st.text_input(ft("other_crop"))
 
             else:
 
-                st.info(ft("no_listings"))
+                crop_name = crop_selection
+
+            col1, col2 = st.columns(2)
+
+            with col1:
+
+                quantity = st.number_input(
+                    ft("quantity"),
+                    min_value=0.0,
+                    step=1.0
+                )
+
+                unit = st.selectbox(
+                    ft("unit"),
+                    ["Kg", "Quintal", "Tonne"]
+                )
+
+            with col2:
+
+                expected_price = st.number_input(
+                    ft("expected_price"),
+                    min_value=0.0,
+                    step=100.0
+                )
+
+                location = st.text_input(ft("location"))
+
+            add_crop = st.form_submit_button(
+                ft("add_listing"),
+                use_container_width=True
+            )
+
+            if add_crop:
+
+                if not crop_name.strip() or not location.strip():
+
+                    st.error(ft("complete_crop"))
+
+                elif quantity <= 0 or expected_price <= 0:
+
+                    st.error(ft("positive_values"))
+
+                else:
+
+                    conn = get_connection()
+
+                    conn.execute(
+                        """
+                        INSERT INTO crops
+                        (
+                            farmer_id,
+                            crop_name,
+                            quantity,
+                            unit,
+                            location,
+                            expected_price
+                        )
+                        VALUES (?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            farmer_id,
+                            crop_name.strip(),
+                            quantity,
+                            unit,
+                            location.strip(),
+                            expected_price
+                        )
+                    )
+
+                    conn.commit()
+                    conn.close()
+
+                    st.success(ft("crop_added"))
+                    
+
+        # ----------------------------------
+        # EXISTING CROP LISTINGS
+        # ----------------------------------
+
+        st.divider()
+
+        st.subheader(ft("available_listings"))
+
+        conn = get_connection()
+
+        crop_data = pd.read_sql_query(
+            """
+            SELECT
+                crops.id AS 'Listing ID',
+                farmers.name AS 'Farmer',
+                crops.crop_name AS 'Crop',
+                crops.quantity AS 'Quantity',
+                crops.unit AS 'Unit',
+                crops.location AS 'Location',
+                crops.expected_price AS 'Expected Price (₹)'
+            FROM crops
+            JOIN farmers
+                ON crops.farmer_id = farmers.id
+            WHERE crops.farmer_id = ?
+            ORDER BY crops.id DESC
+            """,
+            conn,
+            params=(farmer_id,)
+        )
+
+        conn.close()
+
+        if not crop_data.empty:
+            st.dataframe(
+                crop_data.rename(columns={
+                    "Listing ID": ft("listing_id"),
+                    "Farmer": ft("farmer"),
+                    "Crop": ft("crop"),
+                    "Quantity": ft("quantity"),
+                    "Unit": ft("unit"),
+                    "Location": ft("location"),
+                    "Expected Price (₹)": ft("expected_price")
+                }),
+                use_container_width=True,
+                hide_index=True
+            )
+
+            st.metric(
+                ft("total_listings"),
+                len(crop_data)
+            )
+
+        else:
+
+            st.info(ft("no_listings"))
 
     # --------------------------------------
     # PURCHASE REQUEST NOTIFICATIONS
@@ -2784,34 +3064,20 @@ elif page == "👨‍🌾 Farmer Portal":
 
     st.subheader(ft("notifications"))
 
-    st.write(ft("notification_help"))
+    farmer_id = logged_farmer["id"]
 
-    farmer_phone_check = st.text_input(
-        ft("phone"),
-        key="farmer_notification_phone"
+    st.caption(
+        ft("notification_description")
     )
 
-    @st.dialog("🔔 Your Purchase Request Updates")
-    def show_farmer_alerts(phone):
+    # --------------------------------------
+    # NOTIFICATION DIALOG
+    # --------------------------------------
+
+    @st.dialog(f"🔔 {ft('purchase_updates')}")
+    def show_farmer_alerts(farmer_id):
 
         conn = get_connection()
-
-        farmer = conn.execute(
-            """
-            SELECT id
-            FROM farmers
-            WHERE phone = ?
-            """,
-            (phone,)
-        ).fetchone()
-
-        if not farmer:
-
-            conn.close()
-            st.warning(ft("farmer_not_found"))
-            return
-
-        farmer_id = farmer["id"]
 
         notifications = pd.read_sql_query(
             """
@@ -2842,91 +3108,100 @@ elif page == "👨‍🌾 Farmer Portal":
         if notifications.empty:
 
             st.info(ft("no_updates"))
-            return
 
-        unread = notifications[
-            notifications["is_read"] == 0
-        ]
+        else:
 
-        st.write(
-            f'🔔 {ft("unread")}: {len(unread)}'
-        )
-
-        for _, notification in notifications.iterrows():
-
-            st.markdown(
-                f"### 🌾 {notification['crop_name']}"
-            )
+            unread = notifications[
+                notifications["is_read"] == 0
+            ]
 
             st.write(
-                f"**{ft('buyer')}:** {notification['buyer_name']}"
+                f'🔔 {ft("unread")}: {len(unread)}'
             )
 
-            st.write(
-                f"**{ft('requested_quantity')}:** "
-                f"{notification['requested_quantity']} "
-                f"{notification['unit']}"
-            )
+            for _, notification in notifications.iterrows():
 
-            st.write(
-                f"**{ft('date')}:** {notification['created_at']}"
-            )
-
-            status = str(
-                notification["status"]
-            ).strip().lower()
-
-            if status == "accepted":
-
-                st.success(ft("accepted"))
-
-            elif status == "rejected":
-
-                st.error(ft("rejected"))
-
-            elif status == "completed":
-
-                st.info(ft("completed"))
-
-            else:
-
-                st.warning(ft("pending"))
-
-            if notification["is_read"] == 0:
-
-                st.caption(ft("new"))
-
-            else:
-
-                st.caption(ft("read"))
-
-            st.divider()
-
-        if not unread.empty:
-
-            if st.button(
-                ft("mark_read"),
-                key="mark_all_farmer_notifications",
-                use_container_width=True
-            ):
-
-                conn = get_connection()
-
-                conn.execute(
-                    """
-                    UPDATE farmer_notifications
-                    SET is_read = 1
-                    WHERE farmer_id = ?
-                    AND is_read = 0
-                    """,
-                    (farmer_id,)
+                st.markdown(
+                    f"### 🌾 {notification['crop_name']}"
                 )
 
-                conn.commit()
-                conn.close()
+                st.write(
+                    f"**{ft('buyer')}:** "
+                    f"{notification['buyer_name']}"
+                )
 
-                st.success(ft("marked_read"))
-                st.rerun()
+                st.write(
+                    f"**{ft('requested_quantity')}:** "
+                    f"{notification['requested_quantity']} "
+                    f"{notification['unit']}"
+                )
+
+                st.write(
+                    f"**{ft('date')}:** "
+                    f"{notification['created_at']}"
+                )
+
+                status = str(
+                    notification["status"]
+                ).strip().lower()
+
+                if status == "accepted":
+
+                    st.success(ft("accepted"))
+
+                elif status == "rejected":
+
+                    st.error(ft("rejected"))
+
+                elif status == "completed":
+
+                    st.info(ft("completed"))
+
+                else:
+
+                    st.warning(ft("pending"))
+
+                if notification["is_read"] == 0:
+
+                    st.caption(ft("new"))
+
+                else:
+
+                    st.caption(ft("read"))
+
+                st.divider()
+
+            # MARK ALL NOTIFICATIONS AS READ
+
+            if not unread.empty:
+
+                if st.button(
+                    ft("mark_read"),
+                    key="mark_all_farmer_notifications",
+                    use_container_width=True
+                ):
+
+                    conn = get_connection()
+
+                    conn.execute(
+                        """
+                        UPDATE farmer_notifications
+                        SET is_read = 1
+                        WHERE farmer_id = ?
+                        AND is_read = 0
+                        """,
+                        (farmer_id,)
+                    )
+
+                    conn.commit()
+                    conn.close()
+
+                    st.success(ft("marked_read"))
+                    st.rerun()
+
+    # --------------------------------------
+    # CHECK NOTIFICATIONS BUTTON
+    # --------------------------------------
 
     if st.button(
         ft("check_updates"),
@@ -2934,85 +3209,55 @@ elif page == "👨‍🌾 Farmer Portal":
         use_container_width=True
     ):
 
-        clean_phone = farmer_phone_check.strip()
-
-        if not clean_phone:
-
-            st.warning(ft("enter_phone"))
-
-        elif not clean_phone.isdigit() or not 7 <= len(clean_phone) <= 15:
-
-            st.warning(ft("invalid_phone"))
-
-        else:
-
-            show_farmer_alerts(clean_phone)
-
-    else:
-
-        st.info(ft("notification_help"))
+        show_farmer_alerts(farmer_id)
 
     # --------------------------------------
     # UNREAD NOTIFICATION COUNT
     # --------------------------------------
 
-    if farmer_phone_check.strip():
+    conn = get_connection()
 
-        conn = get_connection()
+    unread_count = conn.execute(
+        """
+        SELECT COUNT(*)
+        FROM farmer_notifications
+        WHERE farmer_id = ?
+        AND is_read = 0
+        """,
+        (farmer_id,)
+    ).fetchone()[0]
 
-        farmer_record = conn.execute(
-            """
-            SELECT id
-            FROM farmers
-            WHERE phone = ?
-            """,
-            (farmer_phone_check.strip(),)
-        ).fetchone()
+    conn.close()
 
-        if farmer_record:
-
-            unread_count = conn.execute(
-                """
-                SELECT COUNT(*)
-                FROM farmer_notifications
-                WHERE farmer_id = ?
-                AND is_read = 0
-                """,
-                (farmer_record["id"],)
-            ).fetchone()[0]
-
-            st.markdown(
-                f"### 🔔 {ft('unread')}: {unread_count}"
-            )
-
-        conn.close()
-
-
+    st.markdown(
+        f"### 🔔 {ft('unread')}: {unread_count}"
+    )
+    
 # ==========================================
 # 8. BUYER PORTAL
 # ==========================================
 
 elif page == "🛒 Buyer Portal":
-         # ==========================================
+    # ==========================================
     # BUYER LOGIN / REGISTRATION
     # ==========================================
 
     if not st.session_state["buyer_logged_in"]:
 
         st.markdown(
-            "<h1 style='text-align:center;'>🛒 Buyer Portal</h1>",
+            f"<h1 style='text-align:center;'>🛒 {tr('Buyer Portal')}</h1>",
             unsafe_allow_html=True
         )
 
         st.markdown(
-            "<p style='text-align:center;'>"
-            "Login or create an account to explore agricultural listings."
+            "<p style='text-align:center;'>" +
+            tr("Login or create an account to explore agricultural listings.") +
             "</p>",
             unsafe_allow_html=True
         )
 
         login_tab, register_tab = st.tabs(
-            ["🔐 Login", "📝 Create Account"]
+            [f"🔐 {tr('Login')}", f"📝 {tr('Create Account')}"]
         )
 
         # LOGIN
@@ -3021,16 +3266,16 @@ elif page == "🛒 Buyer Portal":
             with st.form("buyer_login_form"):
 
                 identifier = st.text_input(
-                    "Phone Number or Email"
+                    bt("phone_email")
                 )
 
                 password = st.text_input(
-                    "Password",
+                    bt("password"),
                     type="password"
                 )
 
                 login_button = st.form_submit_button(
-                    "Login",
+                    bt("login"),
                     use_container_width=True
                 )
 
@@ -3071,17 +3316,17 @@ elif page == "🛒 Buyer Portal":
                 new_email = st.text_input("Email Address")
 
                 new_password = st.text_input(
-                    "Create Password",
+                    tr("Create Password"),
                     type="password"
                 )
 
                 confirm_password = st.text_input(
-                    "Confirm Password",
+                    tr("Confirm Password"),
                     type="password"
                 )
 
                 register_button = st.form_submit_button(
-                    "Create Account",
+                    bt("create_account"),
                     use_container_width=True
                 )
 
@@ -3095,31 +3340,31 @@ elif page == "🛒 Buyer Portal":
                         confirm_password
                     ]):
 
-                        st.error("Please fill in all fields.")
+                        st.error(tr("Please enter your login details."))
 
                     elif (
                         not new_phone.strip().isdigit()
                         or not 7 <= len(new_phone.strip()) <= 15
                     ):
 
-                        st.error("Enter a valid phone number.")
+                        st.error(tr("Enter a valid phone number."))
 
                     elif not re.fullmatch(
                         r"[^@\s]+@[^@\s]+\.[^@\s]+",
                         new_email.strip()
                     ):
 
-                        st.error("Enter a valid email address.")
+                        st.error(tr("Enter a valid email address."))
 
                     elif len(new_password) < 8:
 
-                        st.error(
+                        st.error(tr(
                             "Password must contain at least 8 characters."
-                        )
+                        ))
 
                     elif new_password != confirm_password:
 
-                        st.error("Passwords do not match.")
+                        st.error(tr("Passwords do not match."))
 
                     else:
 
@@ -3129,18 +3374,13 @@ elif page == "🛒 Buyer Portal":
                             new_email,
                             new_password
                         )
-
                         if success:
-
                             st.success(
-                                "Account created successfully! "
-                                "Please login."
+                                tr("Account created successfully! Please login.")
                             )
 
                         else:
-
                             st.error(message)
-
         st.stop()
     st.markdown(
         f'<div class="main-title">{pt("buyer_title")} 🛒</div>',
@@ -3158,10 +3398,10 @@ elif page == "🛒 Buyer Portal":
     col1, col2 = st.columns([4, 1])
 
     with col1:
-       st.success(f"👋 Welcome back, {buyer['name']}!")
+       st.success(f"👋 {tr('Welcome back')}, {buyer['name']}!")
 
     with col2:
-        if st.button("Logout", use_container_width=True):
+        if st.button(tr("Logout"), use_container_width=True):
            st.session_state["buyer_logged_in"] = False
            st.session_state["buyer_details"] = None
            st.rerun()
@@ -3170,11 +3410,11 @@ elif page == "🛒 Buyer Portal":
     col1, col2 = st.columns([4, 1])
 
     with col1:
-        st.success(f"Welcome, {buyer['name']}!")
+        st.success(f"{tr('Welcome')}, {buyer['name']}!")
 
     with col2:
         if st.button(
-             "Logout",
+             tr("Logout"),
              use_container_width=True,
               key="buyer_logout_button"
                   ):
@@ -3195,14 +3435,15 @@ elif page == "🛒 Buyer Portal":
             crops.location,
             crops.expected_price,
             farmers.name AS farmer_name,
-            farmers.village AS farmer_village
+            farmers.village
         FROM crops
         JOIN farmers
-        ON crops.farmer_id = farmers.id
-        WHERE crops.status = 'Available'
-        ORDER BY crops.created_at DESC
+           ON crops.farmer_id = farmers.id
+            WHERE crops.farmer_id = ?
+            ORDER BY crops.id DESC
         """,
-        conn
+        conn,
+        params=(buyer["id"],)
     )
 
     conn.close()
@@ -3487,7 +3728,7 @@ elif page == "📊 Market Intelligence":
             crops.unit,
             crops.location,
             crops.expected_price,
-            farmers.name AS farmer_name,
+            farmers.name AS farmer_name
             farmers.village
         FROM crops
         JOIN farmers
@@ -4124,7 +4365,6 @@ elif page == "🔔 Price Alerts":
     </div>
     """)
 
-
 # ==========================================
 # 11. TRANSPORT CALCULATOR
 # ==========================================
@@ -4132,24 +4372,22 @@ elif page == "🔔 Price Alerts":
 elif page == "🚚 Transport Calculator":
 
     st.markdown(
-        '<div class="main-title">Transport Cost Calculator 🚚</div>',
+        f'<div class="main-title">{tr("Transport Cost Calculator")} 🚚</div>',
         unsafe_allow_html=True
     )
 
     st.markdown(
-        '<div class="subtitle">Estimate transportation expenses and calculate the amount remaining after transport costs.</div>',
+        f'<div class="subtitle">{tr("Estimate transportation expenses and calculate the amount remaining after transport costs.")}</div>',
         unsafe_allow_html=True
     )
 
     st.info(
-        "Enter your own distance and transport rate. "
-        "The default rate is only an example, not a market quotation."
+        tr("Enter your own distance and transport rate. The default rate is only an example, not a market quotation.")
     )
 
-    st.markdown("### 📦 Crop Details")
+    st.markdown(f"### 📦 {tr('Crop Details')}")
 
     col1, col2 = st.columns(2)
-
     with col1:
 
         crop_quantity = st.number_input(
@@ -4632,7 +4870,6 @@ elif page == "⚙️ Admin Dashboard":
     # --------------------------------------
     # FARMER MANAGEMENT
     # --------------------------------------
-
     with tab1:
 
         st.subheader("Registered Farmers")
@@ -4656,6 +4893,108 @@ elif page == "⚙️ Admin Dashboard":
                 mime="text/csv",
                 key="download_farmers"
             )
+
+        # --------------------------------------
+        # FARMER ACCOUNT APPROVAL
+        # --------------------------------------
+
+        st.divider()
+
+        st.subheader("⏳ Farmer Account Approvals")
+
+        conn = get_connection()
+
+        pending_farmers = pd.read_sql_query(
+            """
+            SELECT id, name, phone, village, account_status
+            FROM farmers
+            WHERE account_status = 'Pending'
+            ORDER BY id DESC
+            """,
+            conn
+        )
+
+        conn.close()
+
+        if pending_farmers.empty:
+
+            st.success("No pending farmer registrations.")
+
+        else:
+
+            st.write("The following farmers are waiting for approval:")
+
+            st.dataframe(
+                pending_farmers,
+                use_container_width=True,
+                hide_index=True
+            )
+
+            farmer_options = pending_farmers["id"].tolist()
+
+            selected_farmer_id = st.selectbox(
+                "Select a farmer to review",
+                farmer_options,
+                format_func=lambda farmer_id: (
+                    f"{pending_farmers.loc[pending_farmers['id'] == farmer_id, 'name'].iloc[0]} "
+                    f"(ID: {farmer_id})"
+                ),
+                key="pending_farmer_selection"
+            )
+
+            col1, col2 = st.columns(2)
+
+            with col1:
+
+                if st.button(
+                    "✅ Approve Farmer",
+                    use_container_width=True,
+                    key="approve_farmer"
+                ):
+
+                    conn = get_connection()
+
+                    conn.execute(
+                        """
+                        UPDATE farmers
+                        SET account_status = 'Approved'
+                        WHERE id = ?
+                        AND account_status = 'Pending'
+                        """,
+                        (selected_farmer_id,)
+                    )
+
+                    conn.commit()
+                    conn.close()
+
+                    st.success("Farmer account approved!")
+                    st.rerun()
+
+            with col2:
+
+                if st.button(
+                    "❌ Reject Farmer",
+                    use_container_width=True,
+                    key="reject_farmer"
+                ):
+
+                    conn = get_connection()
+
+                    conn.execute(
+                        """
+                        UPDATE farmers
+                        SET account_status = 'Rejected'
+                        WHERE id = ?
+                        AND account_status = 'Pending'
+                        """,
+                        (selected_farmer_id,)
+                    )
+
+                    conn.commit()
+                    conn.close()
+
+                    st.warning("Farmer registration rejected.")
+                    st.rerun()
 
     # --------------------------------------
     # CROP MANAGEMENT
@@ -4962,4 +5301,5 @@ elif page == "⚙️ Admin Dashboard":
         <br><br>
         Smart Decisions. Fair Prices. Better Farmer Lives.
     </div>
-    """)
+    """
+            )
