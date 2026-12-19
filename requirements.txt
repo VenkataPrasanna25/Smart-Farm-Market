@@ -1,6 +1,5 @@
-streamlit
-pandas
-plotly
-numpy
-aksharamukha
-
+streamlit>=1.38.0,<2.0.0
+pandas>=2.1.0,<3.0.0
+plotly>=5.20.0,<7.0.0
+numpy>=1.26.0,<3.0.0
+aksharamukha>=2.3,<3.0
