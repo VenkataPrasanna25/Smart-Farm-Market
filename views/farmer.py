@@ -36,7 +36,6 @@ from i18n import (
     t,
 )
 from ui import flash, render_footer, render_page_header
-from kisan_vani import kv_text
 from views.kisan_vani_ui import render_kisan_vani_panel
 
 
@@ -183,12 +182,11 @@ def render(navigate_to: Callable[[str], None]) -> None:
 
     st.success(f"{t('welcome')}, {display_farmer_name(logged_farmer['name'])}! 🌾")
 
-    tab_account, tab_crops, tab_requests, tab_kv = st.tabs(
+    tab_account, tab_crops, tab_requests = st.tabs(
         [
             t("farmer_tab_account"),
             t("farmer_tab_crops"),
             t("farmer_tab_requests"),
-            kv_text("tab_label"),
         ]
     )
 
@@ -413,9 +411,6 @@ def render(navigate_to: Callable[[str], None]) -> None:
                     flash("error", t("err_request_not_found"))
                 st.rerun()
 
-    with tab_kv:
-        render_kisan_vani_panel("farmer", logged_farmer, navigate_to)
-
     st.divider()
     st.subheader(t("notifications_title"))
     st.caption(t("notifications_desc"))
@@ -432,3 +427,6 @@ def render(navigate_to: Callable[[str], None]) -> None:
         navigate_to("home")
         st.rerun()
     render_footer(t("footer_tagline"))
+
+    # Floating bottom-right Kisan Vani crop voice bot
+    render_kisan_vani_panel("farmer", logged_farmer, navigate_to)

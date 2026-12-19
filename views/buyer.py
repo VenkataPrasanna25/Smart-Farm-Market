@@ -27,7 +27,6 @@ from i18n import (
     t,
 )
 from ui import flash, render_footer, render_page_header, render_section_title
-from kisan_vani import kv_text
 from views.kisan_vani_ui import render_kisan_vani_panel
 
 
@@ -355,30 +354,14 @@ def render(navigate_to: Callable[[str], None]) -> None:
                 st.session_state["buyer_details"] = None
                 st.rerun()
 
-    if st.session_state["buyer_logged_in"]:
-        buyer = st.session_state["buyer_details"]
-        tab_browse, tab_requests, tab_kv, tab_account = st.tabs(
-            [
-                t("buyer_tab_browse"),
-                t("buyer_tab_my_requests"),
-                kv_text("tab_label"),
-                t("buyer_tab_account"),
-            ]
-        )
-    else:
-        buyer = None
-        tab_browse, tab_requests, tab_account = st.tabs(
-            [t("buyer_tab_browse"), t("buyer_tab_my_requests"), t("buyer_tab_account")]
-        )
-        tab_kv = None
+    tab_browse, tab_requests, tab_account = st.tabs(
+        [t("buyer_tab_browse"), t("buyer_tab_my_requests"), t("buyer_tab_account")]
+    )
 
     with tab_browse:
         _render_browse_tab()
     with tab_requests:
         _render_my_requests_tab()
-    if tab_kv is not None and buyer is not None:
-        with tab_kv:
-            render_kisan_vani_panel("buyer", buyer, navigate_to)
     with tab_account:
         _render_account_tab()
 
@@ -390,3 +373,7 @@ def render(navigate_to: Callable[[str], None]) -> None:
         st.rerun()
 
     render_footer(t("footer_tagline"))
+
+    # Floating bottom-right Kisan Vani crop voice bot when buyer is logged in
+    if st.session_state["buyer_logged_in"] and st.session_state.get("buyer_details"):
+        render_kisan_vani_panel("buyer", st.session_state["buyer_details"], navigate_to)

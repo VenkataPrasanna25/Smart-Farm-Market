@@ -277,6 +277,58 @@ def inject_global_css() -> None:
             border-radius: 14px;
             border-color: #DCE8D8;
         }
+
+        /* Floating Kisan Vani Crop Voice Bot (Ringg-style bottom-right launcher & popup) */
+        div[data-testid="stElementContainer"]:has(.kv-fab-marker),
+        div[data-testid="element-container"]:has(.kv-fab-marker),
+        div[data-testid="stElementContainer"]:has(.kv-popup-marker),
+        div[data-testid="element-container"]:has(.kv-popup-marker) {
+            position: fixed !important;
+            width: 0 !important;
+            height: 0 !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            overflow: hidden !important;
+        }
+
+        div[data-testid="stElementContainer"]:has(.kv-fab-marker) + div[data-testid="stElementContainer"],
+        div[data-testid="element-container"]:has(.kv-fab-marker) + div[data-testid="element-container"] {
+            position: fixed !important;
+            bottom: 22px !important;
+            right: 24px !important;
+            width: auto !important;
+            z-index: 99999 !important;
+        }
+
+        div[data-testid="stElementContainer"]:has(.kv-fab-marker) + div[data-testid="stElementContainer"] .stButton > button,
+        div[data-testid="element-container"]:has(.kv-fab-marker) + div[data-testid="element-container"] .stButton > button {
+            width: auto !important;
+            min-height: 52px !important;
+            padding: 0 22px !important;
+            border-radius: 999px !important;
+            background: linear-gradient(135deg, #174D31, #2E7D4A) !important;
+            border: 2px solid #F4D35E !important;
+            box-shadow: 0 10px 26px rgba(15, 45, 28, 0.34) !important;
+            font-size: 15px !important;
+            letter-spacing: 0.2px;
+        }
+
+        div[data-testid="stElementContainer"]:has(.kv-popup-marker) + div[data-testid="stElementContainer"],
+        div[data-testid="element-container"]:has(.kv-popup-marker) + div[data-testid="element-container"] {
+            position: fixed !important;
+            bottom: 84px !important;
+            right: 24px !important;
+            width: min(360px, calc(100vw - 32px)) !important;
+            z-index: 99998 !important;
+        }
+
+        div[data-testid="stElementContainer"]:has(.kv-popup-marker) + div[data-testid="stElementContainer"] iframe,
+        div[data-testid="element-container"]:has(.kv-popup-marker) + div[data-testid="element-container"] iframe {
+            width: 100% !important;
+            border: none !important;
+            border-radius: 22px !important;
+            background: transparent !important;
+        }
         </style>
         """,
         unsafe_allow_html=True,
